@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import { 
   Receipt, Search, Calendar, Filter, User as UserIcon, 
   DollarSign, Layers, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, 
@@ -206,7 +207,10 @@ const viewReceipt = (order) => {
 const downloadingPdf = ref(false)
 
 const printReceipt = () => {
-  window.print()
+  printElement('.printable-receipt', {
+    title: selectedOrder.value ? `Receipt-${selectedOrder.value.order_number}` : 'Electronic Receipt',
+    fontFamily: '"Times New Roman", Times, Georgia, serif'
+  })
 }
 
 const downloadReceiptPdf = async () => {

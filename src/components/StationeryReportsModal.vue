@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import StockValuationPanel from './StockValuationPanel.vue'
 import RevenueSummaryStrip from './RevenueSummaryStrip.vue'
 import { 
@@ -173,7 +174,22 @@ const downloadCSV = async () => {
 }
 
 const printReport = () => {
-  window.print()
+  const periodLbl = reportData.value?.period_label || selectedRange.value
+  printElement('.report-body', {
+    title: `Stationery Business Report - ${periodLbl}`,
+    headerHtml: `
+      <div class="print-doc-header">
+        <div>
+          <h1>Fringe Stationery &amp; Retail — Business Report</h1>
+          <p>Branch: ${store.activeBranchName} &nbsp;|&nbsp; Period: ${periodLbl}</p>
+        </div>
+        <div class="print-doc-meta">
+          <div>Generated: ${new Date().toLocaleString()}</div>
+          <div>Currency: TSH</div>
+        </div>
+      </div>
+    `
+  })
 }
 
 const onBranchChanged = () => {

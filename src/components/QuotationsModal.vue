@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import { 
   FileText, Plus, Search, CheckCircle2, Clock, XCircle, ArrowRightCircle,
   Printer, Trash2, Calendar, User, Phone, Check, RefreshCw, X, ShoppingBag, 
@@ -354,7 +355,9 @@ const openPrintView = (quote) => {
 }
 
 const printDocument = () => {
-  window.print()
+  printElement('#printable-quotation', {
+    title: printQuote.value ? `Quotation-${printQuote.value.quote_number || printQuote.value.id}` : 'Quotation'
+  })
 }
 </script>
 

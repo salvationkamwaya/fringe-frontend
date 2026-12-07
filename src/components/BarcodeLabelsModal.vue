@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import { 
   Barcode, Printer, Search, Plus, Minus, Trash2, X, RefreshCw, Check
 } from 'lucide-vue-next'
@@ -83,7 +84,10 @@ const printableLabels = computed(() => {
 })
 
 const printLabels = () => {
-  window.print()
+  printElement('#labels-print-sheet', {
+    title: 'Barcode Labels Sheet',
+    pageMargin: '6mm'
+  })
 }
 </script>
 

@@ -3,6 +3,14 @@ import { ref, computed, onMounted } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
+
+const printZReport = () => {
+  printElement('.z-receipt', {
+    title: 'Shift Z-Report',
+    fontFamily: '"Times New Roman", Times, Georgia, serif'
+  })
+}
 import { Clock, Banknote, Smartphone, CheckCircle2, AlertTriangle, Printer, X, ShieldCheck } from 'lucide-vue-next'
 
 const emit = defineEmits(['close'])
@@ -144,7 +152,7 @@ onMounted(() => {
         </div>
 
         <div class="z-actions">
-          <button class="btn-print" onclick="window.print()">
+          <button type="button" class="btn-print" @click="printZReport">
             <Printer :size="16" />
             <span>Print Z-Report</span>
           </button>

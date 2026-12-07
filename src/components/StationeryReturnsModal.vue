@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import { 
   RotateCcw, Search, ShieldCheck, CheckCircle2, AlertTriangle, 
   Trash2, Printer, Plus, X, Calendar, User, Package, FileText,
@@ -182,7 +183,9 @@ const openPrintVoucher = (ret) => {
 }
 
 const printDocument = () => {
-  window.print()
+  printElement('#printable-return-voucher', {
+    title: 'Return Voucher'
+  })
 }
 </script>
 

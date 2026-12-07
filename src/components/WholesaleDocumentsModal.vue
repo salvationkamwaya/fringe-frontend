@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { store } from '../store'
 import { t } from '../i18n'
 import api from '../api'
+import { printElement } from '../utils/printElement'
 import { 
   FileText, Truck, Printer, Search, Calendar, User, CheckCircle2,
   Download, X, RefreshCw, ShoppingCart, ArrowRight
@@ -65,7 +66,9 @@ const selectOrder = (order) => {
 }
 
 const printDocument = () => {
-  window.print()
+  printElement('#wholesale-print-sheet', {
+    title: 'Wholesale Document'
+  })
 }
 </script>
 
