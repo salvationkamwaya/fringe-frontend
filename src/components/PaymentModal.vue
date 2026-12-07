@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { store } from '../store'
 import api from '../api'
 import {
   Banknote, Smartphone, Split, CheckCircle2, X, AlertCircle,
-  CreditCard, Building2, FileText, ArrowRight, ShieldCheck
+  CreditCard, Building2, FileText, ArrowRight, ShieldCheck,
+  Search, UserCheck, Phone, RefreshCw
 } from 'lucide-vue-next'
 
 const emit = defineEmits(['order-completed', 'close'])
@@ -31,6 +32,68 @@ const managerPin = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
 const completedOrder = ref(null)
+
+// Inline Registered Customer Selector (for Customer Credit sales)
+const creditCustomers = ref([])
+const loadingCustomers = ref(false)
+const customerSearch = ref('')
+const pickingCustomer = ref(false)
+
+const fetchCreditCustomers = async () => {
+  if (store.activeUnit !== 'stationery') return
+  loadingCustomers.value = true
+  try {
+    const res = await api.get('/pos/customers/')
+    const list = Array.isArray(res.data) ? res.data : (res.data?.results || [])
+    creditCustomers.value = list
+    // Keep selectedCustomer balances fresh if already attached
+    if (store.selectedCustomer) {
+      const fresh = list.find(c => c.id === store.selectedCustomer.id)
+      if (fresh) store.selectedCustomer = fresh
+    }
+  } catch (err) {
+    // Non-fatal
+  } finally {
+    loadingCustomers.value = false
+  }
+}
+
+const filteredCreditCustomers = computed(() => {
+  const q = customerSearch.value.trim().toLowerCase()
+  if (!q) return creditCustomers.value
+  return creditCustomers.value.filter(c =>
+    (c.name && c.name.toLowerCase().includes(q)) ||
+    (c.phone && c.phone.toLowerCase().includes(q)) ||
+    (c.contact_person && c.contact_person.toLowerCase().includes(q)) ||
+    (c.email && c.email.toLowerCase().includes(q))
+  )
+})
+
+const attachCreditCustomer = (cust) => {
+  store.selectedCustomer = cust
+  pickingCustomer.value = false
+  customerSearch.value = ''
+  errorMessage.value = ''
+}
+
+const openCustomerSwitcher = () => {
+  pickingCustomer.value = true
+  if (creditCustomers.value.length === 0) {
+    fetchCreditCustomers()
+  }
+}
+
+onMounted(() => {
+  if (store.activeUnit === 'stationery') {
+    fetchCreditCustomers()
+  }
+})
+
+watch(paymentMode, (mode) => {
+  if (mode === 'CREDIT' && creditCustomers.value.length === 0) {
+    fetchCreditCustomers()
+  }
+})
 
 const changeDue = computed(() => {
   if (paymentMode.value === 'CASH') {
@@ -393,21 +456,41 @@ const finishSale = () => {
 
           <!-- 6. CUSTOMER CREDIT MODE -->
           <div v-else-if="paymentMode === 'CREDIT'" class="tender-panel">
-            <div v-if="store.selectedCustomer" class="credit-card-panel">
-              <div class="credit-meta-row">
-                <span class="credit-meta-lbl">{{ isSw ? 'Akaunti ya Mteja' : 'Customer Account' }}</span>
-                <strong class="credit-meta-val">{{ store.selectedCustomer.name }}</strong>
-              </div>
-              <div class="credit-meta-row">
-                <span class="credit-meta-lbl">{{ isSw ? 'Deni la Sasa' : 'Current Owed Balance' }}</span>
-                <strong class="credit-meta-val text-amber">TSH {{ fmt(store.selectedCustomer.current_balance) }}</strong>
-              </div>
-              <div class="credit-meta-row">
-                <span class="credit-meta-lbl">{{ isSw ? 'Mkopo Uliobaki' : 'Available Credit' }}</span>
-                <strong class="credit-meta-val text-emerald">TSH {{ fmt(store.selectedCustomer.available_credit) }}</strong>
+            <!-- Selected Customer Card -->
+            <div v-if="store.selectedCustomer && !pickingCustomer" class="credit-card-panel">
+              <div class="credit-selected-head">
+                <div class="credit-selected-id">
+                  <div class="credit-avatar">
+                    <UserCheck :size="16" />
+                  </div>
+                  <div class="credit-id-copy">
+                    <strong class="credit-meta-val">{{ store.selectedCustomer.name }}</strong>
+                    <span class="credit-sub-meta">
+                      {{ store.selectedCustomer.phone || store.selectedCustomer.contact_person || (isSw ? 'Mteja Aliyesajiliwa' : 'Registered Account') }}
+                    </span>
+                  </div>
+                </div>
+                <button type="button" class="btn-change-cust" @click="openCustomerSwitcher">
+                  {{ isSw ? 'Badilisha' : 'Change' }}
+                </button>
               </div>
 
-              <div v-if="totalDue > store.selectedCustomer.available_credit" class="credit-override-alert">
+              <div class="credit-stats-row">
+                <div class="credit-stat">
+                  <span class="credit-meta-lbl">{{ isSw ? 'Kikomo' : 'Limit' }}</span>
+                  <strong class="credit-meta-val">TSH {{ fmt(store.selectedCustomer.credit_limit) }}</strong>
+                </div>
+                <div class="credit-stat">
+                  <span class="credit-meta-lbl">{{ isSw ? 'Anadaiwa' : 'Owed' }}</span>
+                  <strong class="credit-meta-val text-amber">TSH {{ fmt(store.selectedCustomer.current_balance) }}</strong>
+                </div>
+                <div class="credit-stat">
+                  <span class="credit-meta-lbl">{{ isSw ? 'Salio Huru' : 'Available' }}</span>
+                  <strong class="credit-meta-val text-emerald">TSH {{ fmt(store.selectedCustomer.available_credit) }}</strong>
+                </div>
+              </div>
+
+              <div v-if="totalDue > Number(store.selectedCustomer.available_credit || 0)" class="credit-override-alert">
                 <div class="alert-head">
                   <AlertCircle :size="15" />
                   <strong>{{ isSw ? 'Idhini ya Meneja Inahitajika' : 'Manager Authorization Required' }}</strong>
@@ -428,12 +511,79 @@ const finishSale = () => {
               </div>
             </div>
 
-            <div v-else class="credit-no-customer">
-              <AlertCircle :size="22" />
-              <p>{{ isSw ? 'Hakuna mteja aliyesajiliwa aliyeambatanishwa na oda hii.' : 'No registered customer attached to this order.' }}</p>
-              <button type="button" class="btn-attach-picker" @click="store.activeModal = 'customers'">
-                {{ isSw ? 'Chagua Mteja Aliyesajiliwa' : 'Select Registered Customer' }}
-              </button>
+            <!-- Inline Searchable Registered Customer Picker -->
+            <div v-else class="inline-customer-picker">
+              <div class="picker-top-row">
+                <label class="picker-label">
+                  {{ isSw ? 'Chagua Mteja Aliyesajiliwa' : 'Select Registered Customer' }}
+                </label>
+                <div class="picker-top-actions">
+                  <button
+                    type="button"
+                    class="btn-picker-icon"
+                    @click="fetchCreditCustomers"
+                    :title="isSw ? 'Onyesha upya' : 'Refresh list'"
+                  >
+                    <RefreshCw :size="13" :class="{ 'spin-anim': loadingCustomers }" />
+                  </button>
+                  <button
+                    v-if="store.selectedCustomer && pickingCustomer"
+                    type="button"
+                    class="btn-picker-cancel"
+                    @click="pickingCustomer = false"
+                  >
+                    {{ isSw ? 'Ghairi' : 'Cancel' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="picker-search-wrap">
+                <Search :size="15" class="picker-search-ico" />
+                <input
+                  v-model="customerSearch"
+                  type="text"
+                  :placeholder="isSw ? 'Tafuta kwa jina au namba ya simu...' : 'Search by customer name or phone...'"
+                  class="picker-search-inp"
+                />
+              </div>
+
+              <div v-if="loadingCustomers" class="picker-state">
+                {{ isSw ? 'Inapakia wateja...' : 'Loading registered customers...' }}
+              </div>
+
+              <div v-else-if="filteredCreditCustomers.length === 0" class="picker-state">
+                <p>
+                  {{ customerSearch
+                    ? (isSw ? 'Hakuna mteja anayelingana na utafutaji wako.' : 'No matching registered customers found.')
+                    : (isSw ? 'Hakuna wateja waliosajiliwa bado.' : 'No registered customers found yet.') }}
+                </p>
+                <button type="button" class="btn-attach-picker" @click="store.activeModal = 'customers'">
+                  {{ isSw ? 'Sajili Mteja Mpya' : 'Register New Customer' }}
+                </button>
+              </div>
+
+              <div v-else class="picker-list">
+                <button
+                  v-for="cust in filteredCreditCustomers"
+                  :key="cust.id"
+                  type="button"
+                  class="picker-item"
+                  :class="{ selected: store.selectedCustomer?.id === cust.id }"
+                  @click="attachCreditCustomer(cust)"
+                >
+                  <div class="picker-item-left">
+                    <strong class="picker-item-name">{{ cust.name }}</strong>
+                    <span class="picker-item-sub">
+                      <Phone v-if="cust.phone" :size="11" />
+                      <span>{{ cust.phone || cust.contact_person || (isSw ? 'Akaunti ya mkopo' : 'Credit account') }}</span>
+                    </span>
+                  </div>
+                  <div class="picker-item-right">
+                    <span class="picker-avail-lbl">{{ isSw ? 'Salio Huru' : 'Available' }}</span>
+                    <strong class="picker-avail-val">TSH {{ fmt(cust.available_credit) }}</strong>
+                  </div>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1060,6 +1210,260 @@ const finishSale = () => {
   background: var(--pm-accent-hover);
 }
 
+/* Inline Customer Credit Picker & Selected Card */
+.credit-selected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pm-border);
+}
+
+.credit-selected-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.credit-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--pm-elevated);
+  border: 1px solid var(--pm-border);
+  color: var(--pm-text-sec);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.credit-id-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.credit-sub-meta {
+  font-size: 0.74rem;
+  color: var(--pm-muted);
+}
+
+.btn-change-cust {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--pm-border-strong);
+  background: var(--pm-surface);
+  color: var(--pm-text-sec);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-change-cust:hover {
+  border-color: var(--pm-accent);
+  color: var(--pm-accent);
+}
+
+.credit-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.credit-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--pm-elevated);
+  border: 1px solid var(--pm-border);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+.inline-customer-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.picker-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.picker-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--pm-text-sec);
+}
+
+.picker-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-picker-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--pm-border);
+  background: var(--pm-elevated);
+  color: var(--pm-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.btn-picker-icon:hover {
+  color: var(--pm-text);
+  border-color: var(--pm-border-strong);
+}
+
+.btn-picker-cancel {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--pm-border);
+  background: transparent;
+  color: var(--pm-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.picker-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--pm-elevated);
+  border: 1px solid var(--pm-border-strong);
+}
+
+.picker-search-wrap:focus-within {
+  border-color: var(--pm-accent);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+.picker-search-ico {
+  color: var(--pm-muted);
+  flex-shrink: 0;
+}
+
+.picker-search-inp {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--pm-text);
+  font-size: 0.84rem;
+}
+
+.picker-search-inp::placeholder {
+  color: var(--pm-muted);
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pm-border);
+  background: var(--pm-elevated);
+  color: var(--pm-text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.picker-item:hover {
+  border-color: var(--pm-accent);
+}
+
+.picker-item.selected {
+  border-color: var(--pm-accent);
+  background: var(--pm-accent-soft);
+}
+
+.picker-item-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.picker-item-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--pm-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-item-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--pm-muted);
+}
+
+.picker-item-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.picker-avail-lbl {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--pm-muted);
+}
+
+.picker-avail-val {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--pm-emerald);
+  font-variant-numeric: tabular-nums;
+}
+
+.picker-state {
+  text-align: center;
+  padding: 16px 10px;
+  font-size: 0.82rem;
+  color: var(--pm-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.spin-anim { animation: pmSpin 0.8s linear infinite; }
+@keyframes pmSpin { to { transform: rotate(360deg); } }
+
 @media (max-width: 480px) {
   .pay-modal {
     padding: 18px;
@@ -1067,7 +1471,8 @@ const finishSale = () => {
   .method-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .split-grid {
+  .split-grid,
+  .credit-stats-row {
     grid-template-columns: 1fr;
   }
 }

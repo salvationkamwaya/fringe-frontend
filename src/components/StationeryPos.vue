@@ -102,7 +102,7 @@ const fetchCustomers = async () => {
   if (!store.isAuthenticated) return
   try {
     const res = await api.get('/pos/customers/')
-    customers.value = res.data
+    customers.value = Array.isArray(res.data) ? res.data : (res.data?.results || [])
   } catch (err) {
     // Non-fatal
   }
