@@ -7,7 +7,8 @@ import {
   Receipt, Search, Calendar, Filter, User as UserIcon, 
   DollarSign, Layers, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, 
   X, Eye, Clock, CheckCircle2, AlertTriangle, ShieldCheck, 
-  Wine, BookOpen, RefreshCw, ArrowUpDown, Tag, CreditCard, Banknote, Smartphone
+  Wine, BookOpen, RefreshCw, ArrowUpDown, Tag, CreditCard, Banknote, Smartphone,
+  Download, Printer
 } from 'lucide-vue-next'
 
 const emit = defineEmits(['close'])
@@ -202,8 +203,42 @@ const viewReceipt = (order) => {
   showReceiptDrawer.value = true
 }
 
+const downloadingPdf = ref(false)
+
 const printReceipt = () => {
   window.print()
+}
+
+const downloadReceiptPdf = async () => {
+  if (!selectedOrder.value?.id) return
+  downloadingPdf.value = true
+  try {
+    const res = await api.get(`/pos/orders/${selectedOrder.value.id}/receipt_pdf/`, {
+      responseType: 'blob'
+    })
+    const blob = new Blob([res.data], { type: 'application/pdf' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `Receipt-${selectedOrder.value.order_number}.pdf`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+    store.showToast(
+      store.locale === 'sw'
+        ? `Risiti #${selectedOrder.value.order_number} imepakuliwa!`
+        : `Receipt #${selectedOrder.value.order_number} downloaded!`,
+      'success'
+    )
+  } catch (err) {
+    store.showToast(
+      store.locale === 'sw' ? 'Imeshindwa kupakua PDF ya risiti.' : 'Failed to download receipt PDF.',
+      'error'
+    )
+  } finally {
+    downloadingPdf.value = false
+  }
 }
 
 onMounted(() => {
@@ -747,9 +782,26 @@ onMounted(() => {
           </div>
 
           <!-- Receipt Footer Actions -->
-          <div class="receipt-drawer-footer">
-            <button class="btn-cancel" @click="showReceiptDrawer = false">Close</button>
-            <button class="btn-print" @click="printReceipt">Print Receipt</button>
+          <div class="receipt-drawer-footer no-print">
+            <button type="button" class="btn-receipt-cancel" @click="showReceiptDrawer = false">
+              {{ store.locale === 'sw' ? 'Funga' : 'Close' }}
+            </button>
+            <div class="receipt-footer-right">
+              <button
+                type="button"
+                class="btn-receipt-pdf"
+                :disabled="downloadingPdf"
+                @click="downloadReceiptPdf"
+              >
+                <RefreshCw v-if="downloadingPdf" :size="15" class="spin-anim" />
+                <Download v-else :size="15" />
+                <span>{{ store.locale === 'sw' ? 'Pakua PDF' : 'Download PDF' }}</span>
+              </button>
+              <button type="button" class="btn-receipt-print" @click="printReceipt">
+                <Printer :size="15" />
+                <span>{{ store.locale === 'sw' ? 'Chapisha' : 'Print Receipt' }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1556,6 +1608,303 @@ onMounted(() => {
   border-top: 1px dashed var(--s-border-strong);
   font-size: 0.96rem;
   font-weight: 800;
+}
+
+/* Centered Pop-Up Electronic Receipt Modal (Times New Roman) */
+.receipt-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(6px);
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 18px;
+  z-index: 1400 !important;
+  animation: receiptFadeIn 0.16s ease-out;
+}
+
+@keyframes receiptFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.receipt-drawer {
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100vh - 36px);
+  background: var(--s-surface);
+  border: 1px solid var(--s-border);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.receipt-drawer-header {
+  padding: 16px 20px;
+  background: var(--s-elevated);
+  border-bottom: 1px solid var(--s-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.receipt-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.receipt-header-left h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--s-text);
+}
+
+.btn-close-sub {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--s-border);
+  background: var(--s-surface);
+  color: var(--s-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.btn-close-sub:hover {
+  color: var(--s-text);
+  border-color: var(--s-border-strong);
+}
+
+.receipt-scroll-body.printable-receipt {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 26px;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  font-family: "Times New Roman", Times, Georgia, serif !important;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.printable-receipt * {
+  font-family: "Times New Roman", Times, Georgia, serif !important;
+}
+
+.receipt-store-banner {
+  text-align: center;
+  padding-bottom: 14px;
+  border-bottom: 2px solid #0f172a;
+}
+
+.store-brand {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #0f172a !important;
+}
+
+.store-sub {
+  margin: 4px 0 2px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #334155 !important;
+}
+
+.store-location {
+  margin: 0;
+  font-size: 0.82rem;
+  font-style: italic;
+  color: #64748b !important;
+}
+
+.receipt-meta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed #cbd5e1;
+}
+
+.printable-receipt .meta-row,
+.printable-receipt .total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.92rem;
+}
+
+.printable-receipt .meta-lbl {
+  color: #475569 !important;
+}
+
+.printable-receipt .meta-val {
+  color: #0f172a !important;
+  font-weight: 700;
+  text-align: right;
+}
+
+.receipt-items-container {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.printable-receipt .receipt-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.printable-receipt .receipt-items-table th {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: none !important;
+}
+
+.printable-receipt .receipt-items-table td {
+  padding: 9px 10px;
+  color: #0f172a !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+}
+
+.printable-receipt .receipt-totals-box {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #0f172a !important;
+}
+
+.printable-receipt .grand-total-row {
+  padding-top: 8px;
+  border-top: 1px solid #cbd5e1;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a !important;
+}
+
+.receipt-payments-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.payments-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a !important;
+}
+
+.pay-record-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: #1e293b !important;
+}
+
+.receipt-drawer-footer {
+  padding: 14px 20px;
+  background: var(--s-elevated);
+  border-top: 1px solid var(--s-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.receipt-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-receipt-cancel,
+.btn-receipt-pdf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--s-border-strong);
+  background: var(--s-surface);
+  color: var(--s-text-sec);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-receipt-cancel:hover,
+.btn-receipt-pdf:hover:not(:disabled) {
+  background: var(--s-elevated);
+  color: var(--s-text);
+}
+
+.btn-receipt-pdf:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-receipt-print {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: none;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.28);
+  transition: background 0.15s ease;
+}
+
+.btn-receipt-print:hover {
+  background: #4338ca;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .receipt-overlay {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  .receipt-drawer {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    max-height: none !important;
+  }
 }
 
 /* Text Helpers */

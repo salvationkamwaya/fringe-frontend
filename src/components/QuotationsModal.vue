@@ -11,6 +11,29 @@ import {
 
 const emit = defineEmits(['close'])
 
+const isSw = computed(() => store.locale === 'sw')
+
+const statusLabel = (st) => {
+  const s = String(st || 'PENDING').toUpperCase()
+  if (!isSw.value) {
+    if (s === 'PENDING') return 'Pending'
+    if (s === 'ACCEPTED') return 'Accepted'
+    if (s === 'CONVERTED') return 'Converted'
+    if (s === 'REJECTED') return 'Rejected'
+    return s
+  }
+  if (s === 'PENDING') return 'Inasubiri'
+  if (s === 'ACCEPTED') return 'Imekubaliwa'
+  if (s === 'CONVERTED') return 'Imeuzwa'
+  if (s === 'REJECTED') return 'Imekataliwa'
+  return s
+}
+
+const formatMoney = (val) => {
+  const n = parseFloat(val || 0)
+  return isNaN(n) ? '0.00' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 const quotations = ref([])
 const customers = ref([])
 const catalogProducts = ref([])
@@ -31,13 +54,46 @@ const quoteItems = ref([])
 // Print / View Quotation Modal
 const printQuote = ref(null)
 const showPrintModal = ref(false)
+const downloadingId = ref(null)
+
+const downloadQuotationPdf = async (quote) => {
+  if (!quote?.id) return
+  downloadingId.value = quote.id
+  try {
+    const res = await api.get(`/pos/quotations/${quote.id}/`, {
+      params: { export: 'pdf' },
+      responseType: 'blob'
+    })
+    const blob = new Blob([res.data], { type: 'application/pdf' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `${quote.quote_number || quote.id}.pdf`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+    store.showToast(
+      isSw.value ? `Ofa ${quote.quote_number || quote.id} imepakuliwa!` : `Quotation ${quote.quote_number || quote.id} downloaded!`,
+      'success'
+    )
+  } catch (err) {
+    store.showToast(
+      isSw.value ? 'Imeshindwa kupakua PDF ya ofa.' : 'Failed to download quotation PDF.',
+      'error'
+    )
+  } finally {
+    downloadingId.value = null
+  }
+}
 
 const fetchQuotations = async () => {
   loading.value = true
   try {
     const res = await api.get('/pos/quotations/')
-    quotations.value = res.data
+    quotations.value = Array.isArray(res.data) ? res.data : (res.data?.results || [])
   } catch (err) {
+    quotations.value = []
     store.showToast('Failed to load quotations list.', 'error')
   } finally {
     loading.value = false
@@ -50,8 +106,8 @@ const fetchDependencies = async () => {
       api.get('/pos/customers/'),
       api.get('/catalog/products/')
     ])
-    customers.value = custRes.data
-    catalogProducts.value = prodRes.data
+    customers.value = Array.isArray(custRes.data) ? custRes.data : (custRes.data?.results || [])
+    catalogProducts.value = Array.isArray(prodRes.data) ? prodRes.data : (prodRes.data?.results || [])
   } catch (err) {
     // Non-fatal
   }
@@ -63,12 +119,15 @@ onMounted(() => {
 })
 
 const filteredQuotations = computed(() => {
-  return quotations.value.filter(q => {
+  const list = Array.isArray(quotations.value) ? quotations.value : []
+  return list.filter(q => {
     const matchesTab = activeTab.value === 'ALL' || q.status === activeTab.value
-    const matchesSearch = !searchQuery.value || 
-      q.id.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-      (q.customer_name && q.customer_name.toLowerCase().includes(searchQuery.value.toLowerCase())) ||
-      (q.customer_phone && q.customer_phone.includes(searchQuery.value))
+    const query = searchQuery.value.toLowerCase().trim()
+    const matchesSearch = !query || 
+      (q.id && q.id.toLowerCase().includes(query)) ||
+      (q.customer_name && q.customer_name.toLowerCase().includes(query)) ||
+      (q.customer_phone && q.customer_phone.includes(query)) ||
+      (q.customer_contact && q.customer_contact.includes(query))
     return matchesTab && matchesSearch
   })
 })
@@ -187,26 +246,35 @@ const handleSaveQuotation = async () => {
 
   loading.value = true
   try {
+    const validUntilDate = new Date(Date.now() + Number(quoteValidityDays.value || 30) * 86400000)
+      .toISOString()
+      .slice(0, 10)
+
     const payload = {
       customer_id: selectedCustomer.value?.id || null,
       customer_name: quoteCustomerName.value.trim(),
       customer_phone: quoteCustomerPhone.value.trim(),
+      customer_contact: quoteCustomerPhone.value.trim(),
       customer_email: quoteCustomerEmail.value.trim(),
       items: quoteItems.value,
       valid_days: quoteValidityDays.value,
+      valid_until: validUntilDate,
       notes: quoteNotes.value,
-      terms: 'Fringe Investment Co. Wholesale Quotation. Prices in TSH, valid for 30 days.'
+      terms: `Fringe Investment Co. Wholesale Quotation. Prices in TSH, valid for ${quoteValidityDays.value} days.`
     }
 
     const res = await api.post('/pos/quotations/', payload)
-    store.showToast(`Quotation ${res.data.id} created successfully!`, 'success')
+    const created = res.data?.quotation || res.data
+    store.showToast(`Quotation ${created.quote_number || created.id} created successfully!`, 'success')
     showCreateModal.value = false
     await fetchQuotations()
 
     // Prompt to view / print immediately
-    openPrintView(res.data)
+    if (created && created.id) {
+      openPrintView(created)
+    }
   } catch (err) {
-    store.showToast(err.response?.data?.error || 'Failed to save quotation.', 'error')
+    store.showToast(err.response?.data?.error || err.response?.data?.detail || 'Failed to save quotation.', 'error')
   } finally {
     loading.value = false
   }
@@ -270,8 +338,14 @@ const convertToSaleOrder = async (quote) => {
   // Attach active quote reference
   store.activeQuotationId = quote.id
 
-  store.showToast(`Loaded ${quote.items.length} items from ${quote.id} into Wholesale Ticket!`, 'success')
-  emit('close')
+  store.showToast(
+    isSw.value
+      ? `Bidhaa ${quote.items.length} kutoka ${quote.quote_number || quote.id} zimepakiwa kwenye Kikapu cha POS!`
+      : `Loaded ${quote.items.length} item(s) from ${quote.quote_number || quote.id} into POS Counter cart!`,
+    'success'
+  )
+  // Navigate directly to the Stationery POS Counter with the cart loaded for checkout
+  store.activeModal = 'stationery_pos'
 }
 
 const openPrintView = (quote) => {
@@ -285,7 +359,7 @@ const printDocument = () => {
 </script>
 
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
+  <div class="modal-overlay" :data-theme="store.theme" @click.self="$emit('close')">
     <div class="modal-card quotations-card">
       <!-- HEADER -->
       <div class="modal-header">
@@ -356,73 +430,119 @@ const printDocument = () => {
         </div>
 
         <div v-else class="quotes-grid">
-          <div 
+          <article 
             v-for="q in filteredQuotations" 
             :key="q.id" 
             class="quote-card"
-            :class="`status-${q.status.toLowerCase()}`"
+            :class="`status-${(q.status || 'pending').toLowerCase()}`"
           >
+            <!-- Top Row: Quote ID + Date + Status -->
             <div class="card-top">
               <div class="quote-id-group">
-                <span class="quote-id">{{ q.id }}</span>
-                <span class="quote-date">{{ new Date(q.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) }}</span>
+                <span class="quote-id">{{ q.quote_number || q.id }}</span>
+                <span class="quote-date">
+                  {{ new Date(q.created_at).toLocaleDateString(isSw ? 'sw-TZ' : 'en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) }}
+                </span>
               </div>
-              <span class="status-badge" :class="q.status.toLowerCase()">
-                {{ q.status }}
+              <span class="status-badge" :class="(q.status || 'pending').toLowerCase()">
+                <span class="status-dot"></span>
+                <span>{{ statusLabel(q.status) }}</span>
               </span>
             </div>
 
+            <!-- Customer Block -->
             <div class="customer-info">
               <h4 class="cust-title">{{ q.customer_name }}</h4>
               <div class="cust-details">
-                <span v-if="q.customer_phone"><Phone :size="12" /> {{ q.customer_phone }}</span>
-                <span><Clock :size="12" /> Valid till: {{ q.valid_until }}</span>
+                <span v-if="q.customer_phone || q.customer_contact">
+                  <Phone :size="12" /> {{ q.customer_phone || q.customer_contact }}
+                </span>
+                <span v-if="q.valid_until">
+                  <Clock :size="12" /> {{ isSw ? 'Halali hadi:' : 'Valid till:' }} {{ q.valid_until }}
+                </span>
+                <span v-else>
+                  <Clock :size="12" /> {{ isSw ? 'Halali siku 30' : 'Valid 30 days' }}
+                </span>
               </div>
             </div>
 
+            <!-- Line Items Preview -->
             <div class="items-preview">
               <div class="items-count-badge">
-                {{ q.items?.length || 0 }} Line Items
+                {{ q.items?.length || 0 }}
+                {{ isSw ? 'Bidhaa' : ((q.items?.length || 0) === 1 ? 'Line Item' : 'Line Items') }}
               </div>
               <div class="items-snippet">
-                <span v-for="(it, idx) in q.items.slice(0, 3)" :key="idx" class="item-tag">
-                  {{ it.quantity }}x {{ it.product_name }}
+                <span v-for="(it, idx) in (q.items || []).slice(0, 3)" :key="idx" class="item-tag">
+                  {{ it.quantity }}× {{ it.product_name }}
                 </span>
-                <span v-if="q.items.length > 3" class="more-tag">+{{ q.items.length - 3 }} more</span>
+                <span v-if="(q.items || []).length > 3" class="more-tag">
+                  +{{ q.items.length - 3 }} {{ isSw ? 'zaidi' : 'more' }}
+                </span>
               </div>
             </div>
 
+            <!-- Quoted Amount Summary -->
             <div class="quote-totals">
-              <span class="total-label">Quoted Amount:</span>
-              <span class="total-val">TSH {{ parseFloat(q.total_amount).toLocaleString('en-US', { minimumFractionDigits: 2 }) }}</span>
+              <span class="total-label">{{ isSw ? 'Jumla ya Ofa' : 'Quoted Amount' }}</span>
+              <span class="total-val">TSH {{ formatMoney(q.total_amount ?? q.final_amount) }}</span>
             </div>
 
+            <!-- Actions Bar -->
             <div class="card-actions">
-              <button class="btn-action-view" @click="openPrintView(q)" title="View & Print Proforma Invoice">
+              <button
+                type="button"
+                class="btn-action-view"
+                @click="openPrintView(q)"
+                :title="isSw ? 'Tazama na Chapisha Ofa' : 'View & Print Proforma Invoice'"
+              >
                 <Printer :size="14" />
-                <span>View & Print</span>
+                <span>{{ isSw ? 'Tazama' : 'View' }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn-action-download"
+                :disabled="downloadingId === q.id"
+                @click="downloadQuotationPdf(q)"
+                :title="isSw ? 'Pakua PDF ya Ofa' : 'Download Quotation PDF'"
+              >
+                <RefreshCw v-if="downloadingId === q.id" :size="14" class="spinner" />
+                <Download v-else :size="14" />
+                <span>PDF</span>
               </button>
 
               <button 
                 v-if="q.status !== 'CONVERTED'" 
+                type="button"
                 class="btn-action-convert" 
                 @click="convertToSaleOrder(q)"
-                title="Convert this quote directly into an active Wholesale POS Order"
+                :title="isSw ? 'Geuza ofa hii kuwa mauzo ya jumla' : 'Convert this quote into a Wholesale POS Order'"
               >
                 <ArrowRightCircle :size="14" />
-                <span>Convert to Sale</span>
+                <span>{{ isSw ? 'Geuza Mauzo' : 'Convert' }}</span>
               </button>
 
               <div v-if="q.status === 'PENDING'" class="status-quick-toggle">
-                <button class="btn-status-ok" @click="updateStatus(q, 'ACCEPTED')" title="Mark as Accepted by Customer">
+                <button
+                  type="button"
+                  class="btn-status-ok"
+                  @click="updateStatus(q, 'ACCEPTED')"
+                  :title="isSw ? 'Weka Imekubaliwa' : 'Mark as Accepted'"
+                >
                   <Check :size="14" />
                 </button>
-                <button class="btn-status-no" @click="updateStatus(q, 'REJECTED')" title="Mark as Rejected">
+                <button
+                  type="button"
+                  class="btn-status-no"
+                  @click="updateStatus(q, 'REJECTED')"
+                  :title="isSw ? 'Weka Imekataliwa' : 'Mark as Rejected'"
+                >
                   <X :size="14" />
                 </button>
               </div>
             </div>
-          </div>
+          </article>
         </div>
       </div>
 
@@ -431,10 +551,15 @@ const printDocument = () => {
         <div class="inner-modal-card">
           <div class="inner-header">
             <div class="header-left">
-              <FileText :size="20" class="text-indigo" />
-              <h3>Draft Wholesale Quotation / Proforma</h3>
+              <div class="inner-header-icon">
+                <FileText :size="19" />
+              </div>
+              <div>
+                <h3>Draft Wholesale Quotation / Proforma</h3>
+                <p class="inner-header-sub">Select a registered account or enter client details, then add catalog items.</p>
+              </div>
             </div>
-            <button class="btn-close-sub" @click="showCreateModal = false">
+            <button type="button" class="btn-close-sub" @click="showCreateModal = false" title="Close">
               <X :size="18" />
             </button>
           </div>
@@ -596,14 +721,24 @@ const printDocument = () => {
           <div class="print-controls no-print">
             <div class="print-meta-info">
               <FileText :size="18" class="text-indigo" />
-              <span>Print Preview: <strong>{{ printQuote.id }}</strong></span>
+              <span>{{ isSw ? 'Hakiki ya Ofa:' : 'Print Preview:' }} <strong>{{ printQuote.quote_number || printQuote.id }}</strong></span>
             </div>
             <div class="ctrl-btns">
-              <button class="btn-print" @click="printDocument">
-                <Printer :size="16" />
-                <span>Print Document</span>
+              <button
+                type="button"
+                class="btn-download-pdf"
+                :disabled="downloadingId === printQuote.id"
+                @click="downloadQuotationPdf(printQuote)"
+              >
+                <RefreshCw v-if="downloadingId === printQuote.id" :size="15" class="spinner" />
+                <Download v-else :size="15" />
+                <span>{{ isSw ? 'Pakua PDF' : 'Download PDF' }}</span>
               </button>
-              <button class="btn-close-print" @click="showPrintModal = false">
+              <button type="button" class="btn-print" @click="printDocument">
+                <Printer :size="15" />
+                <span>{{ isSw ? 'Chapisha' : 'Print' }}</span>
+              </button>
+              <button type="button" class="btn-close-print" @click="showPrintModal = false">
                 <X :size="18" />
               </button>
             </div>
@@ -631,7 +766,7 @@ const printDocument = () => {
                 </div>
                 <div class="doc-ref-row">
                   <span class="ref-label">Valid Until:</span>
-                  <span class="ref-val">{{ printQuote.valid_until }}</span>
+                  <span class="ref-val">{{ printQuote.valid_until || new Date(new Date(printQuote.created_at).getTime() + 30 * 86400000).toLocaleDateString('en-GB') }}</span>
                 </div>
               </div>
             </div>
@@ -690,7 +825,7 @@ const printDocument = () => {
                 </div>
                 <div class="totals-row">
                   <span>VAT (18% Included):</span>
-                  <span>TSH {{ (parseFloat(printQuote.total_amount) * 0.18 / 1.18).toLocaleString('en-US', { minimumFractionDigits: 2 }) }}</span>
+                  <span>TSH {{ (parseFloat(printQuote.total_amount) * 0.18 / 1.18).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
                 </div>
                 <div class="totals-row grand-total-row">
                   <span>TOTAL QUOTED:</span>
@@ -880,29 +1015,32 @@ const printDocument = () => {
 /* BODY */
 .quotes-body {
   flex: 1;
-  padding: 1.5rem 1.75rem;
+  padding: 1.5rem 1.75rem 4.5rem;
   overflow-y: auto;
 }
 
 .quotes-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 1.15rem;
 }
 
 .quote-card {
-  background: rgba(30, 41, 59, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 16px;
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  transition: all 0.2s ease;
+  gap: 0.95rem;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
 
 .quote-card:hover {
-  border-color: rgba(99, 102, 241, 0.3);
+  border-color: rgba(148, 163, 184, 0.32);
   transform: translateY(-2px);
 }
 
@@ -910,54 +1048,73 @@ const printDocument = () => {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 .quote-id-group {
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .quote-id {
-  font-family: monospace;
-  font-weight: 700;
-  color: #818cf8;
-  font-size: 0.95rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  color: #e2e8f0;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
 }
 
 .quote-date {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #94a3b8;
 }
 
 .status-badge {
-  padding: 0.25rem 0.65rem;
-  border-radius: 6px;
-  font-size: 0.725rem;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.26rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
   text-transform: uppercase;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
 }
 
-.status-badge.pending { background: rgba(234, 179, 8, 0.15); color: #facc15; }
-.status-badge.accepted { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
-.status-badge.converted { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
-.status-badge.rejected { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-badge.pending { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+.status-badge.accepted { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+.status-badge.converted { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
+.status-badge.rejected { background: rgba(239, 68, 68, 0.16); color: #fb7185; }
 
 .customer-info .cust-title {
-  font-size: 1rem;
-  font-weight: 700;
-  color: #f1f5f9;
-  margin: 0 0 0.3rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 0 0 0.35rem;
+  letter-spacing: -0.01em;
 }
 
 .cust-details {
   display: flex;
-  gap: 1rem;
-  font-size: 0.775rem;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.78rem;
   color: #94a3b8;
 }
 
 .cust-details span {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.35rem;
 }
@@ -965,100 +1122,216 @@ const printDocument = () => {
 .items-preview {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 
 .items-count-badge {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
 }
 
 .items-snippet {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.4rem;
 }
 
 .item-tag, .more-tag {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 0.725rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 6px;
-  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.6rem;
+  border-radius: 7px;
+  color: #cbd5e1;
 }
 
 .quote-totals {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.6rem 0.85rem;
-  background: rgba(15, 23, 42, 0.6);
-  border-radius: 8px;
+  padding: 0.75rem 0.95rem;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 11px;
 }
 
 .total-label {
-  font-size: 0.8rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: #94a3b8;
 }
 
 .total-val {
   font-size: 1.05rem;
   font-weight: 800;
-  color: #38bdf8;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
 }
 
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
   margin-top: auto;
+  padding-top: 0.25rem;
 }
 
 .btn-action-view, .btn-action-convert {
-  flex: 1;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  padding: 0.55rem;
-  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  border-radius: 9px;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: all 0.2s;
+  white-space: nowrap;
+  min-width: 0;
+  transition: all 0.16s ease;
 }
 
 .btn-action-view {
-  background: rgba(255, 255, 255, 0.06);
+  flex: 1 1 92px;
+  background: rgba(255, 255, 255, 0.05);
   color: #e2e8f0;
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(148, 163, 184, 0.22);
 }
 
-.btn-action-view:hover { background: rgba(255, 255, 255, 0.12); }
+.btn-action-view:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
 
 .btn-action-convert {
-  background: #0284c7;
-  color: white;
+  flex: 1 0 100%;
+  order: 10;
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25);
 }
 
-.btn-action-convert:hover { background: #0369a1; }
+.btn-action-convert:hover {
+  background: #4338ca;
+}
 
 .status-quick-toggle {
   display: flex;
   gap: 0.35rem;
+  flex-shrink: 0;
 }
 
 .btn-status-ok, .btn-status-no {
-  padding: 0.55rem;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  display: flex;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+/* Light Mode Card Overrides */
+.modal-overlay[data-theme="light"] .quote-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.03) !important;
+}
+
+.modal-overlay[data-theme="light"] .quote-card:hover {
+  border-color: #cbd5e1 !important;
+}
+
+.modal-overlay[data-theme="light"] .card-top {
+  border-bottom-color: #f1f5f9 !important;
+}
+
+.modal-overlay[data-theme="light"] .quote-id {
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .quote-date {
+  color: #64748b !important;
+}
+
+.modal-overlay[data-theme="light"] .status-badge.pending { background: #fffbeb !important; color: #b45309 !important; }
+.modal-overlay[data-theme="light"] .status-badge.accepted { background: #ecfdf5 !important; color: #059669 !important; }
+.modal-overlay[data-theme="light"] .status-badge.converted { background: #eef2ff !important; color: #4338ca !important; }
+.modal-overlay[data-theme="light"] .status-badge.rejected { background: #fef2f2 !important; color: #dc2626 !important; }
+
+.modal-overlay[data-theme="light"] .customer-info .cust-title {
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .cust-details {
+  color: #64748b !important;
+}
+
+.modal-overlay[data-theme="light"] .items-count-badge {
+  color: #64748b !important;
+}
+
+.modal-overlay[data-theme="light"] .item-tag,
+.modal-overlay[data-theme="light"] .more-tag {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .quote-totals {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .total-label {
+  color: #64748b !important;
+}
+
+.modal-overlay[data-theme="light"] .total-val {
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-view {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-view:hover {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-convert {
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-convert:hover {
+  background: #4338ca !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-status-ok {
+  background: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #059669 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-status-no {
+  background: #fef2f2 !important;
+  border-color: #fecaca !important;
+  color: #dc2626 !important;
 }
 
 .btn-status-ok { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
@@ -1448,6 +1721,215 @@ const printDocument = () => {
   margin: 0;
 }
 
+/* ============================================================
+   LIGHT MODE OVERRIDES — CREATE QUOTATION & PRINT MODALS
+   ============================================================ */
+.modal-overlay[data-theme="light"] .inner-modal-backdrop {
+  background: rgba(15, 23, 42, 0.52);
+}
+
+.modal-overlay[data-theme="light"] .inner-modal-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2), 0 4px 14px rgba(15, 23, 42, 0.06) !important;
+}
+
+.modal-overlay[data-theme="light"] .inner-header {
+  background: #f8fafc !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 1.15rem 1.5rem;
+}
+
+.inner-header-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.14);
+  color: #818cf8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.inner-header-sub {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.modal-overlay[data-theme="light"] .inner-header-icon {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+}
+
+.modal-overlay[data-theme="light"] .inner-header-sub {
+  color: #64748b;
+}
+
+.modal-overlay[data-theme="light"] .inner-header h3 {
+  color: #0f172a !important;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.modal-overlay[data-theme="light"] .btn-close-sub {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-overlay[data-theme="light"] .btn-close-sub:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .form-section {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 13px;
+  padding: 1rem 1.15rem;
+}
+
+.modal-overlay[data-theme="light"] .inner-body {
+  background: #ffffff !important;
+}
+
+.modal-overlay[data-theme="light"] .section-title {
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .field-group label,
+.modal-overlay[data-theme="light"] .notes-field label {
+  color: #475569 !important;
+}
+
+.modal-overlay[data-theme="light"] .styled-input,
+.modal-overlay[data-theme="light"] .styled-select,
+.modal-overlay[data-theme="light"] .styled-textarea,
+.modal-overlay[data-theme="light"] .styled-input-mini {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .styled-input:focus,
+.modal-overlay[data-theme="light"] .styled-select:focus,
+.modal-overlay[data-theme="light"] .styled-textarea:focus,
+.modal-overlay[data-theme="light"] .styled-input-mini:focus {
+  border-color: #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+.modal-overlay[data-theme="light"] .items-table-wrapper {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .styled-table th {
+  background: #f8fafc !important;
+  color: #475569 !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .styled-table td {
+  color: #1e293b !important;
+  border-bottom: 1px solid #f1f5f9 !important;
+}
+
+.modal-overlay[data-theme="light"] .unit-badge {
+  background: #eef2ff !important;
+  color: #4338ca !important;
+  font-weight: 700;
+}
+
+.modal-overlay[data-theme="light"] .stepper-mini {
+  border-color: #cbd5e1 !important;
+  background: #ffffff !important;
+}
+
+.modal-overlay[data-theme="light"] .stepper-mini .step-btn {
+  background: #f8fafc !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .stepper-mini .step-btn:hover {
+  background: #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .stepper-mini .step-input {
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .quote-final-amount {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .final-label {
+  color: #64748b !important;
+}
+
+.modal-overlay[data-theme="light"] .final-val {
+  color: #4f46e5 !important;
+}
+
+.modal-overlay[data-theme="light"] .inner-footer {
+  background: #f8fafc !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-cancel {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-cancel:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .print-preview-modal {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .print-controls {
+  background: #f8fafc !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.modal-overlay[data-theme="light"] .print-meta-info {
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-close-print {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+@media (max-width: 680px) {
+  .form-row-grid,
+  .quote-summary-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .section-header-split {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.65rem;
+  }
+}
+
 .brand-sub {
   font-size: 0.85rem;
   color: #475569;
@@ -1615,6 +2097,238 @@ const printDocument = () => {
   font-size: 0.75rem;
   color: #64748b;
   font-weight: 600;
+}
+
+.btn-action-download {
+  flex: 1 1 82px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  white-space: nowrap;
+  min-width: 0;
+  transition: all 0.16s ease;
+}
+
+.btn-action-download:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.btn-action-download:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-download {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-download:hover:not(:disabled) {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.btn-download-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-download-pdf:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.modal-overlay[data-theme="light"] .btn-download-pdf {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-download-pdf:hover:not(:disabled) {
+  background: #f1f5f9 !important;
+}
+
+/* Guarantee Crisp Official Paper Contrast in Both Light & Dark Modes */
+.printable-sheet {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+.printable-sheet .brand-name,
+.printable-sheet .client-name,
+.printable-sheet .ref-val,
+.printable-sheet .doc-terms h4,
+.printable-sheet .grand-total-row {
+  color: #0f172a !important;
+}
+
+.printable-sheet .brand-sub,
+.printable-sheet .brand-contact,
+.printable-sheet .brand-tax,
+.printable-sheet .ref-label,
+.printable-sheet .col-title,
+.printable-sheet .client-col p,
+.printable-sheet .doc-terms p,
+.printable-sheet .totals-row,
+.printable-sheet .sign-box span {
+  color: #334155 !important;
+}
+
+.printable-sheet .proforma-stamp {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.printable-sheet .client-meta-box,
+.printable-sheet .doc-totals-box {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.printable-sheet .doc-items-table th {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.printable-sheet .doc-items-table td {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.btn-action-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.btn-action-download:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.btn-action-download:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-download {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-action-download:hover:not(:disabled) {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+
+.btn-download-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-download-pdf:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.modal-overlay[data-theme="light"] .btn-download-pdf {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.modal-overlay[data-theme="light"] .btn-download-pdf:hover:not(:disabled) {
+  background: #f1f5f9 !important;
+}
+
+/* Guarantee Crisp Official Paper Contrast in Both Light & Dark Modes */
+.printable-sheet {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+.printable-sheet .brand-name,
+.printable-sheet .client-name,
+.printable-sheet .ref-val,
+.printable-sheet .doc-terms h4,
+.printable-sheet .grand-total-row {
+  color: #0f172a !important;
+}
+
+.printable-sheet .brand-sub,
+.printable-sheet .brand-contact,
+.printable-sheet .brand-tax,
+.printable-sheet .ref-label,
+.printable-sheet .col-title,
+.printable-sheet .client-col p,
+.printable-sheet .doc-terms p,
+.printable-sheet .totals-row,
+.printable-sheet .sign-box span {
+  color: #334155 !important;
+}
+
+.printable-sheet .proforma-stamp {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.printable-sheet .client-meta-box,
+.printable-sheet .doc-totals-box {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.printable-sheet .doc-items-table th {
+  background: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.printable-sheet .doc-items-table td {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border-bottom: 1px solid #e2e8f0 !important;
 }
 
 /* PRINT MEDIA */

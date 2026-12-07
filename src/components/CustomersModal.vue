@@ -1096,9 +1096,11 @@ const openStatementDialog = async (cust) => {
 
 .search-inp {
   width: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
   color: var(--c-text);
   font-size: 0.88rem;
 }
@@ -1155,7 +1157,7 @@ const openStatementDialog = async (cust) => {
 /* Customer Cards Grid */
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 16px;
 }
 
@@ -1167,6 +1169,8 @@ const openStatementDialog = async (cust) => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  overflow: hidden;
   box-shadow: var(--c-shadow);
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
@@ -1303,33 +1307,32 @@ const openStatementDialog = async (cust) => {
 }
 
 .cc-fin-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .cc-fin-item {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .cc-fin-lbl {
-  font-size: 0.69rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.75rem;
+  font-weight: 600;
   color: var(--c-muted);
+  white-space: nowrap;
 }
 
 .cc-fin-val {
-  font-size: 0.84rem;
+  font-size: 0.88rem;
   font-weight: 800;
   color: var(--c-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-align: right;
 }
 
 .val-danger { color: var(--c-danger) !important; }
@@ -1371,13 +1374,14 @@ const openStatementDialog = async (cust) => {
 /* Card Footer Actions */
 .cc-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding-top: 2px;
 }
 
 .btn-card-primary {
-  flex: 1.2;
+  flex: 1 0 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1398,7 +1402,8 @@ const openStatementDialog = async (cust) => {
 }
 
 .btn-card-neutral {
-  flex: 1;
+  flex: 1 1 96px;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
