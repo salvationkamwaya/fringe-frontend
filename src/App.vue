@@ -261,7 +261,7 @@ onMounted(() => {
   display: flex;
   flex-direction: row;
   overflow: hidden;
-  background: #090d16;
+  background: #000101;
 }
 
 .main-workspace {
