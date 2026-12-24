@@ -119,7 +119,7 @@ const handleLogin = async () => {
     if (err.response) {
       errorMessage.value = err.response.data?.error || 'Invalid username or password.'
     } else if (err.request) {
-      errorMessage.value = 'Cannot connect to backend server. Please verify Django is running on http://127.0.0.1:8000.'
+      errorMessage.value = 'Cannot connect to the backend server. Please check your network connection and try again.'
     } else {
       errorMessage.value = err.message || 'An unexpected error occurred.'
     }

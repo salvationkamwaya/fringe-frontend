@@ -343,7 +343,7 @@ export const store = reactive({
       await store.fetchActiveShift()
       return true
     } catch (err) {
-      const msg = err.response?.data?.error || (err.request ? 'Unable to connect to backend server (127.0.0.1:8000).' : 'Login failed.')
+      const msg = err.response?.data?.error || (err.request ? 'Unable to connect to the backend server. Please check your network connection.' : 'Login failed.')
       store.showToast(msg, 'error')
       throw err
     }
