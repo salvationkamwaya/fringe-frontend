@@ -27,7 +27,11 @@ jobs:
         run: npm ci
 
       - name: Build frontend
-        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: |
+          test -n "$VITE_API_BASE_URL" || (echo "Missing VITE_API_BASE_URL secret" && exit 1)
+          npm run build
 
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.0.3
