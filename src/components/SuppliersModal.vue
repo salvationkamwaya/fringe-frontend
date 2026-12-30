@@ -213,7 +213,7 @@ const submitSupplierPayment = async () => {
 </script>
 
 <template>
-  <div class="modal-backdrop" @click.self="emit('close')">
+  <div class="modal-backdrop" :data-theme="store.theme" @click.self="emit('close')">
     <div class="suppliers-window">
       <!-- Window Header -->
       <div class="window-header">
@@ -1075,5 +1075,165 @@ const submitSupplierPayment = async () => {
   padding: 0.6rem 0.8rem;
   border-radius: 8px;
   font-size: 0.85rem;
+}
+
+/* ============================================================
+   LIGHT MODE — SUPPLIER, PO & PAY SUPPLIER MODALS + CARDS
+   ============================================================ */
+.modal-backdrop[data-theme="light"] .inner-modal-backdrop {
+  background: rgba(15, 23, 42, 0.52) !important;
+  backdrop-filter: blur(6px);
+}
+
+.modal-backdrop[data-theme="light"] .inner-modal-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 18px !important;
+  padding: 1.5rem !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+}
+
+.modal-backdrop[data-theme="light"] .inner-header {
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding-bottom: 0.9rem !important;
+  margin-bottom: 1.15rem !important;
+}
+
+.modal-backdrop[data-theme="light"] .inner-header h3 {
+  color: #0f172a !important;
+  font-size: 1.08rem !important;
+  font-weight: 800 !important;
+}
+
+.modal-backdrop[data-theme="light"] .inner-sub {
+  color: #64748b !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-close-inner {
+  color: #64748b !important;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.modal-backdrop[data-theme="light"] .btn-close-inner:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-row label {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-input {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  border-radius: 10px !important;
+  padding: 0.65rem 0.85rem !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-input::placeholder {
+  color: #94a3b8 !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-input:focus {
+  border-color: #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14) !important;
+}
+
+.modal-backdrop[data-theme="light"] .input-highlight {
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .debt-status-banner {
+  background: #fffbeb !important;
+  border: 1px solid #fcd34d !important;
+  color: #92400e !important;
+}
+
+.modal-backdrop[data-theme="light"] .method-chip {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-backdrop[data-theme="light"] .method-chip.active {
+  background: #4f46e5 !important;
+  border-color: #4f46e5 !important;
+  color: #ffffff !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-actions {
+  padding-top: 0.85rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.modal-backdrop[data-theme="light"] .btn-secondary {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-secondary:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-primary {
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.24);
+}
+
+.modal-backdrop[data-theme="light"] .btn-primary:hover {
+  background: #4338ca !important;
+}
+
+.modal-backdrop[data-theme="light"] .error-banner {
+  background: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  color: #dc2626 !important;
+}
+
+.modal-backdrop[data-theme="light"] .supplier-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05) !important;
+}
+
+.modal-backdrop[data-theme="light"] .card-head h3 {
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .payable-badge {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border: 1px solid #e2e8f0;
+}
+
+.modal-backdrop[data-theme="light"] .payable-badge.has-payable {
+  background: #fffbeb !important;
+  color: #b45309 !important;
+  border: 1px solid #fcd34d !important;
+}
+
+.modal-backdrop[data-theme="light"] .card-details {
+  color: #475569 !important;
+}
+
+@media (max-width: 560px) {
+  .form-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
 }
 </style>

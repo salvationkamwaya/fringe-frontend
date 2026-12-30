@@ -465,7 +465,7 @@ const openCreateProduct = () => {
     name: '',
     category: categories.value[0]?.id || '',
     branch: defaultBranch,
-    sku: '',
+    sku: generateAutoSku('', itemType.value === 'bar'),
     barcode: '',
     description: '',
     cost_price: '',
@@ -481,6 +481,7 @@ const openCreateProduct = () => {
     allow_split_sale: false,
     split_unit_price: ''
   }
+  skuManuallyEdited.value = false
   productError.value = ''
   showProductDrawer.value = true
 }
@@ -522,6 +523,8 @@ const openEditProduct = (prod) => {
 }
 
 // Submit Product Form
+const skuManuallyEdited = ref(false)
+
 const generateAutoSku = (name, barMode) => {
   const prefix = barMode ? 'DRK' : 'STN'
   const clean = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'ITM'
@@ -530,8 +533,15 @@ const generateAutoSku = (name, barMode) => {
 }
 
 const regenerateSku = () => {
+  skuManuallyEdited.value = false
   productForm.value.sku = generateAutoSku(productForm.value.name, isBar.value)
 }
+
+watch(() => productForm.value.name, (newName) => {
+  if (!isEditing.value && showProductDrawer.value && !skuManuallyEdited.value) {
+    productForm.value.sku = generateAutoSku(newName, isBar.value)
+  }
+})
 
 const handleSaveProduct = async () => {
   if (!productForm.value.name.trim()) {
@@ -1222,7 +1232,8 @@ const handleSaveCategory = async () => {
                     <input 
                       v-model="productForm.sku" 
                       type="text" 
-                      :placeholder="isBar ? 'Auto-generated on save (e.g. DRK-SER-4F2A)' : 'Auto-generated on save (e.g. STN-A4P-9B1C)'" 
+                      @input="skuManuallyEdited = true"
+                      :placeholder="isBar ? 'e.g. DRK-SER-4F2A' : 'e.g. STN-A4P-9B1C'" 
                       class="form-input" 
                     />
                   </div>
