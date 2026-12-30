@@ -7,10 +7,14 @@ import {
   Truck, Plus, Search, DollarSign, Calendar, Clock, 
   FileText, ArrowDownLeft, X, CheckCircle2, AlertCircle, 
   Phone, Mail, MapPin, Receipt, ShieldCheck, ChevronRight,
-  PackageCheck, Building2
+  PackageCheck, Building2, Edit3, Trash2
 } from 'lucide-vue-next'
 
 const emit = defineEmits(['close'])
+
+const canManageSuppliers = computed(() =>
+  store.isOwner || ['bar_manager', 'stationery_manager'].includes(store.user?.role)
+)
 
 const activeTab = ref('orders') // 'orders' | 'suppliers'
 const suppliers = ref([])
@@ -20,6 +24,8 @@ const loading = ref(false)
 
 // Inner Modals
 const showCreateSupplier = ref(false)
+const isEditingSupplier = ref(false)
+const editingSupplierId = ref(null)
 const showCreatePO = ref(false)
 const showPayPO = ref(false)
 
@@ -57,8 +63,8 @@ const fetchData = async () => {
       api.get('/pos/suppliers/'),
       api.get('/pos/purchase-orders/')
     ])
-    suppliers.value = supRes.data
-    purchaseOrders.value = poRes.data
+    suppliers.value = Array.isArray(supRes.data) ? supRes.data : (supRes.data?.results || [])
+    purchaseOrders.value = Array.isArray(poRes.data) ? poRes.data : (poRes.data?.results || [])
   } catch (err) {
     store.showToast('Failed to load supplier & purchase order data.', 'error')
   } finally {
@@ -68,6 +74,18 @@ const fetchData = async () => {
 
 onMounted(() => {
   fetchData()
+})
+
+// Filtered Suppliers
+const filteredSuppliers = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return suppliers.value
+  return suppliers.value.filter(s =>
+    (s.name && s.name.toLowerCase().includes(q)) ||
+    (s.contact_person && s.contact_person.toLowerCase().includes(q)) ||
+    (s.phone && s.phone.toLowerCase().includes(q)) ||
+    (s.email && s.email.toLowerCase().includes(q))
+  )
 })
 
 // Filtered POs
@@ -81,17 +99,67 @@ const filteredPOs = computed(() => {
   )
 })
 
-// Register Supplier
+// Open Add / Edit Supplier
+const openCreateSupplier = () => {
+  isEditingSupplier.value = false
+  editingSupplierId.value = null
+  supplierForm.value = { name: '', contact_person: '', phone: '', email: '', address: '' }
+  showCreateSupplier.value = true
+}
+
+const openEditSupplier = (sup) => {
+  isEditingSupplier.value = true
+  editingSupplierId.value = sup.id
+  supplierForm.value = {
+    name: sup.name || '',
+    contact_person: sup.contact_person || '',
+    phone: sup.phone || '',
+    email: sup.email || '',
+    address: sup.address || ''
+  }
+  showCreateSupplier.value = true
+}
+
+// Create or Update Supplier
 const handleCreateSupplier = async () => {
   if (!supplierForm.value.name.trim()) return
   try {
-    await api.post('/pos/suppliers/', supplierForm.value)
-    store.showToast(`Supplier "${supplierForm.value.name}" registered!`, 'success')
+    if (isEditingSupplier.value && editingSupplierId.value) {
+      await api.patch(`/pos/suppliers/${editingSupplierId.value}/`, supplierForm.value)
+      store.showToast(`Supplier "${supplierForm.value.name}" updated!`, 'success')
+    } else {
+      await api.post('/pos/suppliers/', supplierForm.value)
+      store.showToast(`Supplier "${supplierForm.value.name}" registered!`, 'success')
+    }
     showCreateSupplier.value = false
+    isEditingSupplier.value = false
+    editingSupplierId.value = null
     supplierForm.value = { name: '', contact_person: '', phone: '', email: '', address: '' }
     await fetchData()
   } catch (err) {
-    store.showToast(err.response?.data?.error || 'Failed to create supplier.', 'error')
+    store.showToast(err.response?.data?.detail || err.response?.data?.error || 'Failed to save supplier.', 'error')
+  }
+}
+
+// Delete Supplier (Managers & Owner only; blocked by backend if balance_payable > 0)
+const handleDeleteSupplier = async (sup) => {
+  const confirmed = await store.confirm({
+    title: store.locale === 'sw' ? 'Futa Msambazaji?' : 'Delete Supplier?',
+    message: store.locale === 'sw'
+      ? 'Msambazaji huyu ataondolewa. Wasambazaji wenye deni hawawezi kufutwa.'
+      : 'This supplier will be removed permanently. Suppliers with outstanding payables cannot be deleted.',
+    itemLabel: sup.name,
+    confirmText: store.locale === 'sw' ? 'Ndio, Futa' : 'Yes, Delete',
+    cancelText: store.locale === 'sw' ? 'Ghairi' : 'Cancel',
+    variant: 'danger'
+  })
+  if (!confirmed) return
+  try {
+    await api.delete(`/pos/suppliers/${sup.id}/`)
+    store.showToast(`Supplier "${sup.name}" deleted.`, 'info')
+    await fetchData()
+  } catch (err) {
+    store.showToast(err.response?.data?.error || err.response?.data?.detail || 'Failed to delete supplier.', 'error')
   }
 }
 
@@ -274,18 +342,18 @@ const submitSupplierPayment = async () => {
             />
           </div>
 
-          <button class="btn-add" @click="showCreateSupplier = true">
+          <button class="btn-add" @click="openCreateSupplier">
             <Building2 :size="18" />
             <span>Add New Supplier</span>
           </button>
         </div>
 
         <div class="suppliers-grid">
-          <div v-for="sup in suppliers" :key="sup.id" class="supplier-card">
+          <div v-for="sup in filteredSuppliers" :key="sup.id" class="supplier-card">
             <div class="card-head">
               <h3>{{ sup.name }}</h3>
               <span class="payable-badge" :class="{ 'has-payable': parseFloat(sup.balance_payable) > 0 }">
-                Payable: TSH {{ parseFloat(sup.balance_payable).toFixed(2) }}
+                Payable: TSH {{ parseFloat(sup.balance_payable || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }) }}
               </span>
             </div>
 
@@ -307,16 +375,34 @@ const submitSupplierPayment = async () => {
                 <span>{{ sup.address }}</span>
               </div>
             </div>
+
+            <div v-if="canManageSuppliers" class="sup-card-actions">
+              <button type="button" class="btn-sup-edit" @click="openEditSupplier(sup)">
+                <Edit3 :size="13" />
+                <span>{{ store.locale === 'sw' ? 'Hariri' : 'Edit' }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn-sup-del"
+                :disabled="parseFloat(sup.balance_payable || 0) > 0"
+                :title="parseFloat(sup.balance_payable || 0) > 0 ? 'Cannot delete supplier with outstanding payable' : 'Delete supplier'"
+                @click="handleDeleteSupplier(sup)"
+              >
+                <Trash2 :size="13" />
+                <span>{{ store.locale === 'sw' ? 'Futa' : 'Delete' }}</span>
+              </button>
+            </div>
           </div>
+          <div v-if="filteredSuppliers.length === 0" class="empty-cell">No suppliers found.</div>
         </div>
       </div>
     </div>
 
-    <!-- SUB-MODAL 1: ADD SUPPLIER -->
+    <!-- SUB-MODAL 1: ADD / EDIT SUPPLIER -->
     <div v-if="showCreateSupplier" class="inner-modal-backdrop" @click.self="showCreateSupplier = false">
       <div class="inner-modal-card">
         <div class="inner-header">
-          <h3>Add New Inventory Supplier</h3>
+          <h3>{{ isEditingSupplier ? 'Edit Supplier Details' : 'Add New Inventory Supplier' }}</h3>
           <button class="btn-close-inner" @click="showCreateSupplier = false"><X :size="18" /></button>
         </div>
 
@@ -349,7 +435,7 @@ const submitSupplierPayment = async () => {
 
           <div class="form-actions">
             <button type="button" class="btn-secondary" @click="showCreateSupplier = false">Cancel</button>
-            <button type="submit" class="btn-primary">Save Supplier</button>
+            <button type="submit" class="btn-primary">{{ isEditingSupplier ? 'Save Changes' : 'Save Supplier' }}</button>
           </div>
         </form>
       </div>
@@ -747,6 +833,77 @@ const submitSupplierPayment = async () => {
 
 .detail-lbl {
   color: #64748b;
+}
+
+.sup-card-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.btn-sup-edit,
+.btn-sup-del {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: transparent;
+  color: #cbd5e1;
+  transition: all 0.15s ease;
+}
+
+.btn-sup-edit:hover {
+  background: rgba(79, 70, 229, 0.18);
+  border-color: #6366f1;
+  color: #e0e7ff;
+}
+
+.btn-sup-del {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.btn-sup-del:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.btn-sup-del:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+[data-theme="light"] .btn-sup-edit {
+  color: #334155 !important;
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+
+[data-theme="light"] .btn-sup-edit:hover {
+  background: #eef2ff !important;
+  border-color: #4f46e5 !important;
+  color: #4338ca !important;
+}
+
+[data-theme="light"] .btn-sup-del {
+  color: #dc2626 !important;
+  background: #ffffff !important;
+  border-color: #fecaca !important;
+}
+
+[data-theme="light"] .btn-sup-del:hover:not(:disabled) {
+  background: #fef2f2 !important;
+  border-color: #dc2626 !important;
 }
 
 /* SUB MODALS */

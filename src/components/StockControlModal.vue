@@ -243,7 +243,7 @@ const canAdjustStock = computed(() => {
 </script>
 
 <template>
-  <div class="modal-backdrop" @click.self="emit('close')">
+  <div class="modal-backdrop" :data-theme="store.theme" @click.self="emit('close')">
     <div class="stock-window">
       <!-- Window Header -->
       <div class="window-header">
@@ -1396,6 +1396,131 @@ const canAdjustStock = computed(() => {
   color: #94a3b8;
   font-weight: normal;
   margin-left: 4px;
+}
+
+/* Light Mode — Adjust Stock & Threshold Submodals (crisp high-contrast UI) */
+.modal-backdrop[data-theme="light"] .submodal-overlay {
+  background: rgba(15, 23, 42, 0.52) !important;
+}
+
+.modal-backdrop[data-theme="light"] .submodal-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.06) !important;
+}
+
+.modal-backdrop[data-theme="light"] .submodal-header {
+  background: #f8fafc !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.modal-backdrop[data-theme="light"] .submodal-title-group h4 {
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .submodal-sub {
+  color: #64748b !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-close-sub {
+  color: #64748b !important;
+  padding: 5px;
+  border-radius: 8px;
+}
+
+.modal-backdrop[data-theme="light"] .btn-close-sub:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .stock-current-box {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  padding: 13px 16px !important;
+}
+
+.modal-backdrop[data-theme="light"] .cs-label {
+  color: #64748b !important;
+}
+
+.modal-backdrop[data-theme="light"] .cs-val {
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .cs-val.text-accent {
+  color: #4f46e5 !important;
+}
+
+.modal-backdrop[data-theme="light"] .sub-stat-hint {
+  color: #64748b !important;
+}
+
+.modal-backdrop[data-theme="light"] .adjust-modes {
+  background: #f1f5f9 !important;
+  border: 1px solid #e2e8f0 !important;
+  padding: 5px !important;
+}
+
+.modal-backdrop[data-theme="light"] .mode-btn {
+  color: #475569 !important;
+  padding: 10px 6px !important;
+}
+
+.modal-backdrop[data-theme="light"] .mode-btn:hover:not(.active) {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .mode-btn.active {
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.28);
+}
+
+.modal-backdrop[data-theme="light"] .form-group label {
+  color: #334155 !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-input {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .form-input:focus {
+  border-color: #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+.modal-backdrop[data-theme="light"] .field-hint,
+.modal-backdrop[data-theme="light"] .dialog-desc {
+  color: #64748b !important;
+}
+
+.modal-backdrop[data-theme="light"] .submodal-footer {
+  background: #f8fafc !important;
+  border-top: 1px solid #e2e8f0 !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-cancel {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-cancel:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.modal-backdrop[data-theme="light"] .btn-save {
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.24);
+}
+
+.modal-backdrop[data-theme="light"] .btn-save:hover:not(:disabled) {
+  background: #4338ca !important;
 }
 </style>
 

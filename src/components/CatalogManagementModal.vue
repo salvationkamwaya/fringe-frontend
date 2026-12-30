@@ -522,9 +522,32 @@ const openEditProduct = (prod) => {
 }
 
 // Submit Product Form
+const generateAutoSku = (name, barMode) => {
+  const prefix = barMode ? 'DRK' : 'STN'
+  const clean = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'ITM'
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase()
+  return `${prefix}-${clean}-${rand}`
+}
+
+const regenerateSku = () => {
+  productForm.value.sku = generateAutoSku(productForm.value.name, isBar.value)
+}
+
 const handleSaveProduct = async () => {
   if (!productForm.value.name.trim()) {
     productError.value = 'Product name is required.'
+    return
+  }
+
+  if (!isEditing.value && !productForm.value.sku.trim()) {
+    productForm.value.sku = generateAutoSku(productForm.value.name, isBar.value)
+  }
+
+  // Require buying price > 0
+  const buyingPriceVal = parseFloat(productForm.value.cost_price)
+  if (isNaN(buyingPriceVal) || buyingPriceVal <= 0) {
+    const unitLbl = productForm.value.is_pack ? (productForm.value.pack_name || 'Package') : (productForm.value.unit_name || 'Unit')
+    productError.value = `Buying price per ${unitLbl} is required and must be greater than zero.`
     return
   }
 
@@ -1189,14 +1212,17 @@ const handleSaveCategory = async () => {
                   </div>
                 </div>
 
-                <!-- SKU & Barcode (Optional) -->
+                <!-- SKU (Auto-Generated) & Barcode (Optional) -->
                 <div class="form-row">
                   <div class="form-group">
-                    <label>SKU Code <span class="opt">(Optional)</span></label>
+                    <div class="label-with-action">
+                      <label>SKU Code <span class="opt">(Auto-generated)</span></label>
+                      <button type="button" class="btn-inline-link" @click="regenerateSku">↻ Regenerate</button>
+                    </div>
                     <input 
                       v-model="productForm.sku" 
                       type="text" 
-                      :placeholder="isBar ? 'e.g. DRK-SER-500' : 'e.g. SKU-A4-01'" 
+                      :placeholder="isBar ? 'Auto-generated on save (e.g. DRK-SER-4F2A)' : 'Auto-generated on save (e.g. STN-A4P-9B1C)'" 
                       class="form-input" 
                     />
                   </div>
@@ -1440,23 +1466,32 @@ const handleSaveCategory = async () => {
                   </div>
                 </div>
 
-                <!-- Cost Price from Brewery / Supplier -->
+                <!-- Buying Price (Required) — clearly specifies per Package or per Unit -->
                 <div class="form-row mt-2">
                   <div class="form-group">
                     <label>
-                      {{ t('cat.drawer.costPrice') }}
-                      <span class="opt">{{ t('cat.drawer.optional') }}</span>
+                      {{
+                        productForm.is_pack
+                          ? `Buying Price per ${productForm.pack_name || 'Package'} (TSH)`
+                          : `Buying Price per ${productForm.unit_name || 'Unit'} (TSH)`
+                      }}
+                      <span class="req">*</span>
                     </label>
                     <input 
                       v-model="productForm.cost_price" 
                       type="number" 
                       step="0.01" 
-                      min="0" 
-                      placeholder="0.00" 
+                      min="0.01" 
+                      placeholder="e.g. 60000" 
                       class="form-input"
+                      required
                     />
                     <span v-if="productForm.is_pack && productForm.cost_price" class="field-hint">
                       ~TSH {{ getUnitCost.toLocaleString('en-US', { maximumFractionDigits: 2 }) }} / {{ productForm.unit_name || 'unit' }}
+                      (from 1 {{ productForm.pack_name || 'pack' }} = {{ productForm.pack_unit_ratio || 1 }} {{ productForm.unit_name || 'units' }})
+                    </span>
+                    <span v-else class="field-hint">
+                      Required purchase cost per single {{ productForm.unit_name || 'unit' }}.
                     </span>
                   </div>
                   <div class="form-group">
